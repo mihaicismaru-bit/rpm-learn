@@ -190,10 +190,10 @@ CREATE FUNCTION rpm.has_active_role(allowed text[]) RETURNS boolean LANGUAGE sql
 -- Membership policy intentionally does not call has_active_role, avoiding recursive RLS.
 CREATE FUNCTION rpm.is_assigned_teacher(row_tenant uuid,row_learner uuid) RETURNS boolean LANGUAGE sql STABLE
  SET search_path = rpm, pg_temp
- AS $ SELECT rpm.has_active_role(ARRAY['TEACHER']) AND EXISTS(
+ AS $rpm$ SELECT rpm.has_active_role(ARRAY['TEACHER']) AND EXISTS(
  SELECT 1 FROM rpm.teacher_assignments a WHERE a.tenant_id=row_tenant
  AND a.learner_id=row_learner AND a.teacher_id=rpm.current_actor() AND a.active
- ) $;
+ ) $rpm$;
 ALTER TABLE rpm.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.principals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.memberships ENABLE ROW LEVEL SECURITY;
