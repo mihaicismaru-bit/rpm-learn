@@ -48,9 +48,11 @@ jobs:
         run: |
           node --check tools/audio-extract.mjs
           node --check tools/tts-batch.mjs
+          node --check tools/tts-render-azure.mjs
           node --check product/audio-library.mjs
           node tools/audio-contract-tests.mjs
           node tools/tts-batch.mjs --dry-run
+          node tools/tts-render-azure.mjs --dry-run
       - name: Explicit do-not-publish assertion
         run: |
           echo 'Candidate QA ONLY. No deployment, no paid API usage, no real learner data or certificates.'
