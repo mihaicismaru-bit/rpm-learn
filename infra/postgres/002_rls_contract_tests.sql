@@ -8,15 +8,19 @@ INSERT INTO rpm.principals(principal_id,oidc_subject) VALUES
  ('11111111-1111-4111-8111-111111111111','test:learner-a'),
  ('22222222-2222-4222-8222-222222222222','test:teacher-a'),
  ('33333333-3333-4333-8333-333333333333','test:employer-a'),
- ('44444444-4444-4444-8444-444444444444','test:learner-b');
+ ('44444444-4444-4444-8444-444444444444','test:learner-b'),
+ ('55555555-5555-4555-8555-555555555555','test:unassigned-teacher-a');
 INSERT INTO rpm.memberships(tenant_id,principal_id,member_role,active) VALUES
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','LEARNER',true),
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','22222222-2222-4222-8222-222222222222','TEACHER',true),
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-3333-4333-8333-333333333333','EMPLOYER_VIEWER',true),
- ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','44444444-4444-4444-8444-444444444444','LEARNER',true);
+ ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','44444444-4444-4444-8444-444444444444','LEARNER',true),
+ ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','55555555-5555-4555-8555-555555555555','TEACHER',true);
 INSERT INTO rpm.learners(tenant_id,learner_id,principal_id) VALUES
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-aaaa-4111-8111-111111111111','11111111-1111-4111-8111-111111111111'),
  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','44444444-bbbb-4444-8444-444444444444','44444444-4444-4444-8444-444444444444');
+INSERT INTO rpm.teacher_assignments(tenant_id,teacher_id,learner_id,active) VALUES
+ ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','22222222-2222-4222-8222-222222222222','11111111-aaaa-4111-8111-111111111111',true);
 INSERT INTO rpm.enrollments(tenant_id,enrollment_id,learner_id,course_code,course_version) VALUES
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','aaaa1111-aaaa-4111-8111-aaaaaaaaaaaa','11111111-aaaa-4111-8111-111111111111','RLS-07','test@1'),
  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','bbbb4444-bbbb-4444-8444-bbbbbbbbbbbb','44444444-bbbb-4444-8444-444444444444','RLS-07','test@1');
@@ -73,6 +77,16 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM rpm.lesson_events)<>1 OR (SELECT count(*) FROM rpm.speaking_evidence)<>1
  THEN RAISE EXCEPTION 'RPM_TEST_TEACHER_ROLE_ACCESS'; END IF;
 END $$;
+-- Unassigned teacher in same tenant must NOT see any learner data or recordings.
+SET rpm.actor_id = '55555555-5555-4555-8555-555555555555';
+DO $ BEGIN
+ IF (SELECT count(*) FROM rpm.learners)<>0 OR
+ (SELECT count(*) FROM rpm.enrollments)<>0 OR
+ (SELECT count(*) FROM rpm.lesson_events)<>0 OR
+ (SELECT count(*) FROM rpm.speaking_evidence)<>0
+ THEN RAISE EXCEPTION 'RPM_TEST_UNASSIGNED_TEACHER_DATA_LEAK'; END IF;
+END $;
+SET rpm.actor_id = '22222222-2222-4222-8222-222222222222';
 -- Client/runtime cannot modify authoritative evidence or membership tables directly.
 DO $$ BEGIN
  BEGIN
@@ -86,4 +100,4 @@ DO $$ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
-SELECT 'RPM_POSTGRES_RLS_REAL_DB_PASS role-tenant-isolation employer-privacy deny-writes course-compliance-disabled composite-fks' AS result;
+SELECT 'RPM_POSTGRES_RLS_REAL_DB_PASS role-tenant-isolation teacher-assignment employer-privacy deny-writes course-compliance-disabled composite-fks' AS result;
