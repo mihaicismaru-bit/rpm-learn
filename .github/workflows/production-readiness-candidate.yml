@@ -1,0 +1,58 @@
+name: RPM production-readiness candidate QA (NO DEPLOY)
+on:
+  push:
+    branches:
+      - work/prod-readiness-blueprint-20261228
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'infra/postgres/**'
+      - 'tools/audio-*.mjs'
+      - 'product/audio-library.mjs'
+      - 'audio/**'
+      - '.github/workflows/production-readiness-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  security-schema-real-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Postgres 16 ephemeral isolated synthetic TEST only
+        run: |
+          docker run -d --name rpm-test-pg -e POSTGRES_PASSWORD=rpm-test-only postgres:16
+          for i in $(seq 1 50); do
+            if docker exec rpm-test-pg pg_isready -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec -i rpm-test-pg psql -U postgres -v ON_ERROR_STOP=1 < infra/postgres/001_rpm_schema.sql
+          docker exec -i rpm-test-pg psql -U postgres -v ON_ERROR_STOP=1 < infra/postgres/002_rls_contract_tests.sql
+          docker exec rpm-test-pg pg_dump -U postgres -Fc -n rpm -f /tmp/rpm-candidate-backup.dump postgres
+          docker exec rpm-test-pg createdb -U postgres rpm_restore_check
+          docker exec rpm-test-pg pg_restore -U postgres --no-owner --no-acl -d rpm_restore_check /tmp/rpm-candidate-backup.dump
+          restored=$(docker exec rpm-test-pg psql -U postgres -d rpm_restore_check -Atqc "SELECT (SELECT count(*) FROM rpm.tenants)::text || ':' || (SELECT count(*) FROM rpm.lesson_events)::text || ':' || (SELECT count(*) FROM rpm.teacher_assignments)::text")
+          test "$restored" = "2:2:1"
+          echo 'RPM_POSTGRES_SYNTHETIC_BACKUP_RESTORE_PASS tenants=2 events=2 assignments=1'
+          docker rm -f rpm-test-pg
+  offline-audio-no-billing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audio extraction and offline contract
+        run: |
+          node --check tools/audio-extract.mjs
+          node --check tools/tts-batch.mjs
+          node --check tools/tts-render-azure.mjs
+          node --check product/audio-library.mjs
+          node tools/audio-contract-tests.mjs
+          node tools/tts-batch.mjs --dry-run
+          node tools/tts-render-azure.mjs --dry-run
+      - name: Explicit do-not-publish assertion
+        run: |
+          echo 'Candidate QA ONLY. No deployment, no paid API usage, no real learner data or certificates.'
