@@ -1,0 +1,8 @@
+# Local/paid audio candidates must never enter the public repository
+audio/generated/
+.env
+.env.*
+!.env.example
+node_modules/
+*.key
+*.pem
