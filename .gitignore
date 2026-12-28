@@ -6,3 +6,6 @@ audio/generated/
 node_modules/
 *.key
 *.pem
+dist/
+product/cloud/config.json
+rpm-backup.env
