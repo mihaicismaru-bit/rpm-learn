@@ -29,6 +29,12 @@ jobs:
           done
           docker exec -i rpm-test-pg psql -U postgres -v ON_ERROR_STOP=1 < infra/postgres/001_rpm_schema.sql
           docker exec -i rpm-test-pg psql -U postgres -v ON_ERROR_STOP=1 < infra/postgres/002_rls_contract_tests.sql
+          docker exec rpm-test-pg pg_dump -U postgres -Fc -n rpm -f /tmp/rpm-candidate-backup.dump postgres
+          docker exec rpm-test-pg createdb -U postgres rpm_restore_check
+          docker exec rpm-test-pg pg_restore -U postgres --no-owner --no-acl -d rpm_restore_check /tmp/rpm-candidate-backup.dump
+          restored=$(docker exec rpm-test-pg psql -U postgres -d rpm_restore_check -Atqc "SELECT (SELECT count(*) FROM rpm.tenants)::text || ':' || (SELECT count(*) FROM rpm.lesson_events)::text || ':' || (SELECT count(*) FROM rpm.teacher_assignments)::text")
+          test "$restored" = "2:2:1"
+          echo 'RPM_POSTGRES_SYNTHETIC_BACKUP_RESTORE_PASS tenants=2 events=2 assignments=1'
           docker rm -f rpm-test-pg
   offline-audio-no-billing:
     runs-on: ubuntu-latest
