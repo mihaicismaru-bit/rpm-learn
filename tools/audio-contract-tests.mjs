@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {extractAudioManifest} from './audio-extract.mjs';
 import {createTtsPlan,TTS_RATES_USD_PER_MILLION} from './tts-batch.mjs';
 import {resolveOfflineAudio,RpmAudioGateError} from '../product/audio-library.mjs';
+import {batchPlan,buildAzureSsml} from './tts-render-azure.mjs';
 
 const manifest=extractAudioManifest();
 assert.equal(manifest.sourceLessonId,'RLS07-P0-HELP-01');
@@ -41,4 +42,11 @@ assert.equal(items.size,1);
 items.set(result.url,new Response(new TextEncoder().encode('TAMPERED'),{status:200}));
 await rejected({manifest:accepted,itemId:accepted.items[0].id,variant:'slow',
   cacheStorage:{open:async()=>cache},cryptoApi:webcrypto,fetchImpl:async()=>{throw Error('offline');}});
+const azureJobs=batchPlan(manifest);
+assert.equal(azureJobs.length,6);
+assert.ok(azureJobs.every(x=>x.ssml.includes('xml:lang="ro-RO"')&&x.voice.startsWith('ro-RO-')));
+assert.ok(buildAzureSsml({text:'Nu înțeleg. & „repetați”',variant:'slow'}).includes('&amp;'));
+assert.throws(()=>buildAzureSsml({text:'Hallo',variant:'normal',voice:'en-US-GuyNeural'}),/RPM_TTS_ROMANIAN_VOICE_REQUIRED/);
+let blocked=0;try{execFileSync(process.execPath,['tools/tts-render-azure.mjs','--execute'],{stdio:'pipe'});}catch(e){blocked=e.status;}
+assert.equal(blocked,2,'Azure billing path must require approval before making calls');
 console.log('RPM_AUDIO_QA_PASS exact-fixture-extraction two-variants no-paid-generation approved-only sha256-offline-cache-tamper');
