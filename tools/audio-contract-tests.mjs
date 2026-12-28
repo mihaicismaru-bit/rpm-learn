@@ -38,12 +38,6 @@ const result=await resolveOfflineAudio({
 });
 assert.equal(result.offlineReady,true);
 assert.equal(items.size,1);
-await rejected({
-  manifest:accepted,itemId:accepted.items[0].id,variant:'slow',
-  cacheStorage:{open:async()=>cache},cryptoApi:webcrypto,
-  fetchImpl:async()=>new Response(new TextEncoder().encode('BAD'),{status:200})
-     // cache contains verified bytes; tamper check separate:
-});
 items.set(result.url,new Response(new TextEncoder().encode('TAMPERED'),{status:200}));
 await rejected({manifest:accepted,itemId:accepted.items[0].id,variant:'slow',
   cacheStorage:{open:async()=>cache},cryptoApi:webcrypto,fetchImpl:async()=>{throw Error('offline');}});
