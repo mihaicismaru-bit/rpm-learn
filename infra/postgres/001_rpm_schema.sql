@@ -35,6 +35,15 @@ CREATE TABLE rpm.learners(
  UNIQUE (tenant_id,learner_id,principal_id),
  FOREIGN KEY (tenant_id,principal_id) REFERENCES rpm.memberships(tenant_id,principal_id)
 );
+CREATE TABLE rpm.teacher_assignments(
+ tenant_id uuid NOT NULL,
+ teacher_id uuid NOT NULL,
+ learner_id uuid NOT NULL,
+ active boolean NOT NULL DEFAULT false,
+ PRIMARY KEY (tenant_id,teacher_id,learner_id),
+ FOREIGN KEY (tenant_id,teacher_id) REFERENCES rpm.memberships(tenant_id,principal_id),
+ FOREIGN KEY (tenant_id,learner_id) REFERENCES rpm.learners(tenant_id,learner_id)
+);
 CREATE TABLE rpm.enrollments(
  tenant_id uuid NOT NULL,
  enrollment_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -179,10 +188,17 @@ CREATE FUNCTION rpm.has_active_role(allowed text[]) RETURNS boolean LANGUAGE sql
       AND m.member_role = ANY(allowed)
  ) $$;
 -- Membership policy intentionally does not call has_active_role, avoiding recursive RLS.
+CREATE FUNCTION rpm.is_assigned_teacher(row_tenant uuid,row_learner uuid) RETURNS boolean LANGUAGE sql STABLE
+ SET search_path = rpm, pg_temp
+ AS $ SELECT rpm.has_active_role(ARRAY['TEACHER']) AND EXISTS(
+ SELECT 1 FROM rpm.teacher_assignments a WHERE a.tenant_id=row_tenant
+ AND a.learner_id=row_learner AND a.teacher_id=rpm.current_actor() AND a.active
+ ) $;
 ALTER TABLE rpm.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.principals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.learners ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rpm.teacher_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.enrollments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.lesson_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rpm.attendance_sessions ENABLE ROW LEVEL SECURITY;
@@ -197,6 +213,7 @@ ALTER TABLE rpm.tenants FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.principals FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.memberships FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.learners FORCE ROW LEVEL SECURITY;
+ALTER TABLE rpm.teacher_assignments FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.enrollments FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.lesson_events FORCE ROW LEVEL SECURITY;
 ALTER TABLE rpm.attendance_sessions FORCE ROW LEVEL SECURITY;
@@ -211,51 +228,58 @@ CREATE POLICY principal_self_read ON rpm.principals FOR SELECT TO rpm_runtime
  USING(principal_id=rpm.current_actor());
 CREATE POLICY membership_self_read ON rpm.memberships FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND principal_id=rpm.current_actor());
+CREATE POLICY teacher_assignment_self_read ON rpm.teacher_assignments FOR SELECT TO rpm_runtime
+ USING(tenant_id=rpm.current_tenant() AND teacher_id=rpm.current_actor()
+ AND rpm.has_active_role(ARRAY['TEACHER']));
 CREATE POLICY tenant_member_read ON rpm.tenants FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND rpm.has_active_role(ARRAY['LEARNER','TEACHER','EMPLOYER_VIEWER','TENANT_ADMIN']));
 CREATE POLICY learner_scoped_read ON rpm.learners FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','EMPLOYER_VIEWER','TENANT_ADMIN'])
+   rpm.has_active_role(ARRAY['EMPLOYER_VIEWER','TENANT_ADMIN'])
+   OR rpm.is_assigned_teacher(learners.tenant_id,learners.learner_id)
    OR (principal_id=rpm.current_actor() AND rpm.has_active_role(ARRAY['LEARNER']))
  ));
 CREATE POLICY enrollment_scoped_read ON rpm.enrollments FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','EMPLOYER_VIEWER','TENANT_ADMIN'])
+   rpm.has_active_role(ARRAY['EMPLOYER_VIEWER','TENANT_ADMIN'])
+   OR rpm.is_assigned_teacher(enrollments.tenant_id,enrollments.learner_id)
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
        SELECT 1 FROM rpm.learners l WHERE l.tenant_id=enrollments.tenant_id
        AND l.learner_id=enrollments.learner_id AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY event_privacy_read ON rpm.lesson_events FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN'])
+   rpm.is_assigned_teacher(lesson_events.tenant_id,lesson_events.learner_id)
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
       SELECT 1 FROM rpm.learners l WHERE l.tenant_id=lesson_events.tenant_id
       AND l.learner_id=lesson_events.learner_id AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY attendance_privacy_read ON rpm.attendance_sessions FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN'])
+   rpm.is_assigned_teacher(attendance_sessions.tenant_id,attendance_sessions.learner_id)
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
      SELECT 1 FROM rpm.learners l WHERE l.tenant_id=attendance_sessions.tenant_id
      AND l.learner_id=attendance_sessions.learner_id AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY time_credit_privacy_read ON rpm.validated_time_credits FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN'])
+   rpm.is_assigned_teacher(validated_time_credits.tenant_id,validated_time_credits.learner_id)
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
      SELECT 1 FROM rpm.learners l WHERE l.tenant_id=validated_time_credits.tenant_id
      AND l.learner_id=validated_time_credits.learner_id AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY speaking_private_read ON rpm.speaking_evidence FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN'])
+   rpm.is_assigned_teacher(speaking_evidence.tenant_id,speaking_evidence.learner_id)
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
      SELECT 1 FROM rpm.learners l WHERE l.tenant_id=speaking_evidence.tenant_id
      AND l.learner_id=speaking_evidence.learner_id AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY teacher_review_private_read ON rpm.teacher_reviews FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND (
-   rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN'])
+   EXISTS(SELECT 1 FROM rpm.speaking_evidence se WHERE se.tenant_id=teacher_reviews.tenant_id
+   AND se.speaking_id=teacher_reviews.speaking_id
+   AND rpm.is_assigned_teacher(se.tenant_id,se.learner_id))
    OR (rpm.has_active_role(ARRAY['LEARNER']) AND EXISTS (
      SELECT 1 FROM rpm.speaking_evidence s JOIN rpm.learners l
        ON l.tenant_id=s.tenant_id AND l.learner_id=s.learner_id
@@ -263,19 +287,23 @@ CREATE POLICY teacher_review_private_read ON rpm.teacher_reviews FOR SELECT TO r
        AND l.principal_id=rpm.current_actor()))
  ));
 CREATE POLICY legal_state_read ON rpm.legal_assessments FOR SELECT TO rpm_runtime
- USING(tenant_id=rpm.current_tenant() AND rpm.has_active_role(ARRAY['TEACHER','EMPLOYER_VIEWER','TENANT_ADMIN']));
+ USING(tenant_id=rpm.current_tenant() AND rpm.has_active_role(ARRAY['EMPLOYER_VIEWER','TENANT_ADMIN']));
 CREATE POLICY artifact_private_read ON rpm.evidence_artifacts FOR SELECT TO rpm_runtime
- USING(tenant_id=rpm.current_tenant() AND rpm.has_active_role(ARRAY['TEACHER','TENANT_ADMIN']));
+ USING(tenant_id=rpm.current_tenant() AND EXISTS(
+   SELECT 1 FROM rpm.enrollments e WHERE e.tenant_id=evidence_artifacts.tenant_id
+   AND e.enrollment_id=evidence_artifacts.enrollment_id
+   AND rpm.is_assigned_teacher(e.tenant_id,e.learner_id)
+ ));
 CREATE POLICY dsr_self_read ON rpm.data_subject_requests FOR SELECT TO rpm_runtime
  USING(tenant_id=rpm.current_tenant() AND subject_id=rpm.current_actor());
 -- No RLS policy grants read access to audit_log via runtime; no sensitive table grants writes.
 REVOKE ALL ON SCHEMA rpm FROM PUBLIC;
 GRANT USAGE ON SCHEMA rpm TO rpm_runtime;
-GRANT SELECT ON rpm.tenants,rpm.principals,rpm.memberships,rpm.learners,
+GRANT SELECT ON rpm.tenants,rpm.principals,rpm.memberships,rpm.learners,rpm.teacher_assignments,
  rpm.enrollments,rpm.lesson_events,rpm.attendance_sessions,
  rpm.validated_time_credits,rpm.speaking_evidence,rpm.teacher_reviews,
  rpm.legal_assessments,rpm.evidence_artifacts,rpm.data_subject_requests
  TO rpm_runtime;
-GRANT EXECUTE ON FUNCTION rpm.current_actor(),rpm.current_tenant(),rpm.has_active_role(text[]) TO rpm_runtime;
+GRANT EXECUTE ON FUNCTION rpm.current_actor(),rpm.current_tenant(),rpm.has_active_role(text[]),rpm.is_assigned_teacher(uuid,uuid) TO rpm_runtime;
 REVOKE ALL ON rpm.audit_log FROM rpm_runtime;
 COMMIT;
