@@ -79,13 +79,13 @@ DO $$ BEGIN
 END $$;
 -- Unassigned teacher in same tenant must NOT see any learner data or recordings.
 SET rpm.actor_id = '55555555-5555-4555-8555-555555555555';
-DO $ BEGIN
+DO $teacher$ BEGIN
  IF (SELECT count(*) FROM rpm.learners)<>0 OR
  (SELECT count(*) FROM rpm.enrollments)<>0 OR
  (SELECT count(*) FROM rpm.lesson_events)<>0 OR
  (SELECT count(*) FROM rpm.speaking_evidence)<>0
  THEN RAISE EXCEPTION 'RPM_TEST_UNASSIGNED_TEACHER_DATA_LEAK'; END IF;
-END $;
+END $teacher$;
 SET rpm.actor_id = '22222222-2222-4222-8222-222222222222';
 -- Client/runtime cannot modify authoritative evidence or membership tables directly.
 DO $$ BEGIN
