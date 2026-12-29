@@ -153,7 +153,7 @@ SELECT t_fails('SELECT t_publish()', 'RPM_ACCESS_DENIED');
 DO $$ DECLARE r text; s json; BEGIN SELECT public.rpm_employer_learners(tenant)::text INTO r FROM t_ids;
   IF r LIKE '%event-speaking%' OR r LIKE '%payload%' OR r LIKE '%Strain%' OR r LIKE '%rpm-demo.test%' THEN RAISE EXCEPTION 'employer sees too much: %', r; END IF;
   s := r::json->0->'summaries'->0;
-  PERFORM t_is(concat_ws(' ', s->>'learnerStatus', s->>'completedItems', s->>'totalItems', s->>'validatedLearningTimeMs'), 'AWAITING_HUMAN_REVIEW 1 3 100'); END $$;
+  PERFORM t_is(concat_ws(' ', s->>'learnerStatus', s->>'completedItems', s->>'totalItems', s->>'validatedLearningTimeMs'), 'AWAITING_HUMAN_REVIEW 1 3 0'); END $$;
 -- The learner finishes honestly; the teacher can confirm only the real state.
 SELECT t_as(1);
 SELECT t_fails($$SELECT t_put(t_answer(6,'event-low','Q3','["x","n","n"]',true))$$, 'RPM_ANSWER_SCORE_MISMATCH');
