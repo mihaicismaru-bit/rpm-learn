@@ -4,6 +4,7 @@ export class CloudError extends Error {
   constructor(code, status = 0) { super(code); this.name = 'CloudError'; this.code = code; this.status = status; }
 }
 const SESSION_KEY = 'rpm-cloud-session-v1';
+const IDLE_LIMIT_MS = 30 * 60_000;
 
 export function validateCloudConfig(config) {
   let url;
@@ -12,7 +13,8 @@ export function validateCloudConfig(config) {
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new CloudError('CLOUD_CONFIG_INSECURE_URL');
   const key = config.supabasePublishableKey;
   if (typeof key !== 'string' || key.length < 10) throw new CloudError('CLOUD_CONFIG_MISSING');
-  if (key.startsWith('sb_secret_') || jwtRole(key) === 'service_role') throw new CloudError('CLOUD_CONFIG_SECRET_KEY_FORBIDDEN');
+  // Only the two public key formats pass. Any other value may be a secret and must not be published.
+  if (!/^sb_publishable_[\w-]+$/.test(key) && jwtRole(key) !== 'anon') throw new CloudError('CLOUD_CONFIG_PUBLIC_KEY_REQUIRED');
   return Object.freeze({ url: url.origin, key });
 }
 function jwtRole(key) {
@@ -27,6 +29,22 @@ export function createSupabaseClient({ config, storage, fetchImpl = (...args) =>
   function save(next) {
     session = next;
     try { next ? storage?.setItem(SESSION_KEY, JSON.stringify(next)) : storage?.removeItem(SESSION_KEY); } catch { /* memory only */ }
+  }
+  const idle = () => session !== null && now() - (session.activeAt ?? 0) > IDLE_LIMIT_MS;
+  let savedAt = 0;
+  function touch() {
+    if (!session || idle()) return;
+    session.activeAt = now();
+    if (now() - savedAt > 10_000) { savedAt = now(); save(session); }
+  }
+  function expireIdle() {
+    if (!idle()) return false;
+    signOut(); return true;
+  }
+  async function signOut() {
+    const token = session?.access;
+    save(null);
+    if (token) try { await send('/auth/v1/logout?scope=local', {}, token); } catch { /* the local session is already gone */ }
   }
   async function send(path, body, token) {
     let response;
@@ -46,7 +64,7 @@ export function createSupabaseClient({ config, storage, fetchImpl = (...args) =>
   }
   function accept(data) {
     if (!data?.access_token || !data?.refresh_token) throw new CloudError('CLOUD_SESSION_INVALID');
-    save({ access: data.access_token, refresh: data.refresh_token, expiresAt: now() + Number(data.expires_in ?? 3600) * 1000 });
+    save({ access: data.access_token, refresh: data.refresh_token, expiresAt: now() + Number(data.expires_in ?? 3600) * 1000, activeAt: session?.activeAt ?? now() });
   }
   async function refresh() {
     refreshing ??= (async () => {
@@ -58,16 +76,13 @@ export function createSupabaseClient({ config, storage, fetchImpl = (...args) =>
     })();
     return refreshing;
   }
+  expireIdle();
   return Object.freeze({
     signedIn: () => session !== null,
-    async signIn(email, password) { accept(await send('/auth/v1/token?grant_type=password', { email, password })); },
-    async signOut() {
-      const token = session?.access;
-      save(null);
-      if (token) try { await send('/auth/v1/logout?scope=local', {}, token); } catch { /* the local session is already gone */ }
-    },
+    async signIn(email, password) { session = null; accept(await send('/auth/v1/token?grant_type=password', { email, password })); },
+    signOut, touch, expireIdle,
     async rpc(name, args = {}) {
-      if (!session) throw new CloudError('CLOUD_SESSION_EXPIRED', 401);
+      if (expireIdle() || !session) throw new CloudError('CLOUD_SESSION_EXPIRED', 401);
       if (session.expiresAt - now() < 60_000) await refresh();
       try { return await send('/rest/v1/rpc/' + name, args, session.access); }
       catch (error) {

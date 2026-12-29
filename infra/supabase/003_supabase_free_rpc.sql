@@ -3,6 +3,7 @@
 -- Browsers never read or write rpm.* tables. They only call the public.rpm_* functions below, and each
 -- function derives the caller from the verified Supabase session (auth.uid()), never from a parameter.
 -- The owner of these functions needs BYPASSRLS, which the Supabase `postgres` role has.
+-- Always follow with 004_server_authority.sql, which replaces the write functions with stricter ones.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolbypassrls OR rolsuper)) THEN

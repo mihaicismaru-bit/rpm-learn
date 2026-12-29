@@ -68,14 +68,6 @@ export function createCloudPersistence({ client, lesson, tenantId, enrollmentId,
   });
 }
 
-export function summaryRecord(teacherView, eventHead) {
-  return JSON.stringify({
-    lessonId: teacherView.lessonId, contentVersion: teacherView.contentVersion, learnerStatus: teacherView.learnerStatus,
-    completedItems: teacherView.progress.completedItems, totalItems: teacherView.progress.totalItems,
-    validatedLearningTimeMs: teacherView.validatedLearningTimeMs, eventHead
-  });
-}
-
 // Rebuilds only the fields that the canonical Employer OS reads. The employer never receives the events.
 export function employerSource({ tenantId, learnerId, summary }) {
   return {

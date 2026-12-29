@@ -8,7 +8,7 @@ import { buildValidatedLearningTimeLedger } from '../../canonical/s6/time/v0.1/v
 import { buildTeacherLearnerView, createTeacherValidationService } from '../../canonical/s7/teacher/v0.1/teacher-os.mjs';
 import { buildEmployerLearnerView } from '../../canonical/s8/employer/v0.1/employer-os.mjs';
 import { createSupabaseClient } from './supabase-client.mjs';
-import { createCloudPersistence, employerSource, summaryRecord } from './cloud-persistence.mjs';
+import { createCloudPersistence, employerSource } from './cloud-persistence.mjs';
 
 const $ = selector => document.querySelector(selector);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -19,7 +19,9 @@ const PATH_STATUS = { IN_PROGRESS: 'În curs', IN_REVIEW: 'Așteaptă profesorul
 const DECISION = { PENDING: 'De verificat', VALID: 'Acceptat', RETRY: 'De repetat', NEEDS_SUPPORT: 'Are nevoie de ajutor' };
 const MESSAGES = {
   invalid_credentials: 'Emailul sau parola nu sunt corecte.', CLOUD_OFFLINE: 'Nu există conexiune la server. Încercați din nou.',
-  CLOUD_SESSION_EXPIRED: 'Sesiunea a expirat. Autentificați-vă din nou.', RPM_ACCESS_DENIED: 'Nu aveți acces la aceste date.',
+  CLOUD_SESSION_EXPIRED: 'Sesiunea a expirat. Autentificați-vă din nou.', CLOUD_SESSION_IDLE: 'V-am scos din cont după 30 de minute fără activitate.',
+  RPM_RATE_LIMIT: 'Prea multe acțiuni într-un minut. Așteptați puțin.', RPM_SPEAKING_RECORDING_REQUIRED: 'Exercițiul de vorbire cere o înregistrare, care nu este încă disponibilă.',
+  RPM_ACCESS_DENIED: 'Nu aveți acces la aceste date.',
   CLOUD_CONFIG_MISSING: 'Aplicația nu este încă legată la baza de date.', RPM_EVENT_SEQUENCE_CONFLICT: 'Lecția a fost continuată în altă fereastră. Am reîncărcat progresul.'
 };
 let client, busy = false;
@@ -178,8 +180,8 @@ async function openTeacherLearner(context, learner) {
     return { events, validations, view: buildTeacherLearnerView({ lesson, events, masterySnapshot, learningTimeLedger, humanReviews: reviews, teacher }) };
   }
   async function publish() {
-    const s = await read();
-    await client.rpc('rpm_publish_summary', { p_tenant: context.tenantId, p_enrollment: learner.enrollmentId, p_record: summaryRecord(s.view, s.events.at(-1).seq) });
+    // The server computes the report. The browser only names the lesson.
+    await client.rpc('rpm_publish_summary', { p_tenant: context.tenantId, p_enrollment: learner.enrollmentId, p_lesson: lesson.lessonId, p_version: lesson.contentVersion });
   }
   const recover = async () => { await stores.reload(); await render(); };
   const act = action => run(async () => { await stores.reload(); await action(await read()); await publish(); await render(); }, recover);
@@ -187,7 +189,7 @@ async function openTeacherLearner(context, learner) {
   async function render() {
     const { view, validations } = await read();
     const done = validations.some(v => v.validationKind === 'FINAL' && v.decision === 'VALID');
-    panel.innerHTML = `<div class="card"><h1>${esc(learner.label)}</h1>${view ? `<div class="grid">${metric('Lecție', PATH_STATUS[view.learnerStatus])}${metric('Exerciții', `${view.progress.completedItems}/${view.progress.totalItems}`)}${metric('Timp de învățare', fmt(view.validatedLearningTimeMs))}</div>
+    panel.innerHTML = `<div class="card"><h1>${esc(learner.label)}</h1>${view ? `<div class="grid">${metric('Lecție', PATH_STATUS[view.learnerStatus])}${metric('Exerciții', `${view.progress.completedItems}/${view.progress.totalItems}`)}${metric('Timp lucrat (estimat)', fmt(view.validatedLearningTimeMs))}</div>
       <h3>Exerciții de vorbire</h3><div class="list">${view.speakingReviewQueue.length ? view.speakingReviewQueue.map(q => `<div class="row"><b>${esc(DECISION[q.status])}</b>${q.status === 'PENDING' ? ['VALID', 'RETRY', 'NEEDS_SUPPORT'].map(d => `<button class="action review" data-event="${esc(q.speakingEventId)}" data-decision="${d}">${DECISION[d]}</button>`).join('') : ''}</div>`).join('') : '<div class="row">Nicio trimitere.</div>'}</div>
       ${view.learnerStatus === 'COMPLETED' && !done ? '<button class="action primary" id="final">Validează lecția</button>' : ''}${done ? '<div class="notice ok">Lecția este validată de profesor. Nu este un certificat.</div>' : ''}
       <button class="action" id="publish">Actualizează raportul pentru angajator</button>` : '<div class="row">Cursantul nu a început lecția.</div>'}</div>
@@ -207,7 +209,7 @@ async function openEmployer(context) {
   const cards = learners.map(l => {
     const rows = l.summaries.map(summary => {
       const view = buildEmployerLearnerView({ employer, teacherValidations: l.validations, teacherView: employerSource({ tenantId: context.tenantId, learnerId: l.learnerId, summary }) });
-      return `<div class="grid">${metric('Lecție', PATH_STATUS[view.learnerStatus])}${metric('Progres', Math.round(view.progress.ratio * 100) + '%')}${metric('Timp de învățare', fmt(view.validatedLearningTimeMs))}${metric('Validată de profesor', view.validations.finalValidated ? 'Da' : 'Nu')}</div><p class="small">Raport din ${esc(new Date(summary.publishedAt).toLocaleString('ro-RO'))}</p>`;
+      return `<div class="grid">${metric('Lecție', PATH_STATUS[view.learnerStatus])}${metric('Progres', Math.round(view.progress.ratio * 100) + '%')}${metric('Timp lucrat (estimat)', fmt(view.validatedLearningTimeMs))}${metric('Validată de profesor', view.validations.finalValidated ? 'Da' : 'Nu')}</div><p class="small">Raport din ${esc(new Date(summary.publishedAt).toLocaleString('ro-RO'))}</p>`;
     }).join('');
     return `<div class="card"><h2>${esc(l.label)}</h2>${rows || '<div class="row">Profesorul nu a publicat încă un raport.</div>'}</div>`;
   }).join('');
@@ -215,6 +217,10 @@ async function openEmployer(context) {
   on('#reload', () => run(() => openEmployer(context)));
   on('#out', signOut);
 }
+
+// A shared computer must not stay signed in: activity keeps the session, a pause ends it.
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => client?.touch(), { passive: true });
+setInterval(() => { if (!busy && client?.expireIdle()) { renderLogin(); showError({ code: 'CLOUD_SESSION_IDLE' }); } }, 15_000);
 
 await run(async () => {
   let config = null;

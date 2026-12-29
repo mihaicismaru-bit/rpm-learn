@@ -1,8 +1,8 @@
 -- FICTITIOUS DATA ONLY. First create these three users in Supabase > Authentication > Users,
 -- each with its own strong password, then run this file in the SQL Editor.
 BEGIN;
-INSERT INTO rpm.tenants(tenant_id, legal_name)
-  VALUES ('d0000000-0000-4000-8000-000000000001', 'Angajator Demo (fictiv)');
+INSERT INTO rpm.tenants(tenant_id, legal_name, is_demo)
+  VALUES ('d0000000-0000-4000-8000-000000000001', 'Angajator Demo (fictiv)', true);
 SELECT rpm.provision_member('d0000000-0000-4000-8000-000000000001', 'cursant@rpm-demo.test', 'LEARNER', 'Cursant 01');
 SELECT rpm.provision_member('d0000000-0000-4000-8000-000000000001', 'profesor@rpm-demo.test', 'TEACHER');
 SELECT rpm.provision_member('d0000000-0000-4000-8000-000000000001', 'angajator@rpm-demo.test', 'EMPLOYER_VIEWER');

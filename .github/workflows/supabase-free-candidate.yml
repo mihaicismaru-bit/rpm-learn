@@ -7,7 +7,8 @@ on:
       - 'infra/**'
       - 'product/**'
       - 'canonical/**'
-      - 'tools/cloud-e2e.mjs'
+      - 'tools/cloud-*.mjs'
+      - 'tools/lesson-catalog-sql.mjs'
       - 'tools/build-cloudflare-pages.mjs'
       - '.github/workflows/supabase-free-candidate.yml'
 permissions:
@@ -27,11 +28,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - name: Migrations and role isolation
+      - name: Migrations, role isolation and forged progress
         run: |
+          node tools/lesson-catalog-sql.mjs --check
+          node tools/cloud-client-tests.mjs
           createdb rpm_contract
           psql -v ON_ERROR_STOP=1 -q -d rpm_contract -f infra/supabase/tests_000_auth_shim.sql
-          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -c 'SET ROLE supabase_owner' -f infra/postgres/001_rpm_schema.sql -f infra/supabase/003_supabase_free_rpc.sql -f infra/supabase/010_demo_seed.sql
+          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -c 'SET ROLE supabase_owner' -f infra/postgres/001_rpm_schema.sql -f infra/supabase/003_supabase_free_rpc.sql -f infra/supabase/004_server_authority.sql -f infra/supabase/005_lesson_catalog.sql -f infra/supabase/010_demo_seed.sql
           createdb -T rpm_contract rpm_e2e
           psql -v ON_ERROR_STOP=1 -qAt -d rpm_contract -f infra/supabase/tests_020_contract.sql | grep RPM_SUPABASE_CONTRACT_PASS
       - name: Full path in Chromium

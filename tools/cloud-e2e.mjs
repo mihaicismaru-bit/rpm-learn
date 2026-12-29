@@ -2,7 +2,7 @@
 // TEST ONLY. Full path in a real Chromium: learner -> teacher -> learner -> teacher -> employer.
 // The local gateway stands in for Supabase Auth and PostgREST and runs the real SQL functions on
 // PostgreSQL as the `authenticated` role. It does not prove how a hosted Supabase project behaves.
-// Needs PG* variables for a database prepared with infra/supabase/tests_000_auth_shim.sql, 001, 003 and 010.
+// Needs PG* variables for a database prepared with infra/supabase/tests_000_auth_shim.sql, 001, 003, 004, 005 and 010.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const SIGNATURES = {
   rpm_my_context: [], rpm_teacher_learners: ['p_tenant'], rpm_employer_learners: ['p_tenant'],
   rpm_lesson_state: ['p_tenant', 'p_enrollment', 'p_lesson', 'p_version'],
   rpm_append_event: ['p_tenant', 'p_enrollment', 'p_record'], rpm_append_review: ['p_tenant', 'p_enrollment', 'p_record'],
-  rpm_append_validation: ['p_tenant', 'p_enrollment', 'p_record'], rpm_publish_summary: ['p_tenant', 'p_enrollment', 'p_record']
+  rpm_append_validation: ['p_tenant', 'p_enrollment', 'p_record'], rpm_publish_summary: ['p_tenant', 'p_enrollment', 'p_lesson', 'p_version']
 };
 const tokens = new Map();
 let refreshes = 0;
