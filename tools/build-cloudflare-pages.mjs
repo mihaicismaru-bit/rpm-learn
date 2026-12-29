@@ -35,7 +35,7 @@ export function build(env = process.env) {
   if (configured) fs.writeFileSync(path.join(out, 'product/cloud/config.json'), JSON.stringify(config) + '\n');
   const shared = ['  X-Content-Type-Options: nosniff', '  X-Frame-Options: DENY', '  Referrer-Policy: no-referrer',
     '  Permissions-Policy: camera=(), microphone=(), geolocation=()', '  X-Robots-Tag: noindex'];
-  const csp = (style, connect) => `  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src ${style}; connect-src ${connect}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  const csp = (style, connect) => `  Content-Security-Policy: default-src 'none'; script-src 'self'; img-src data:; style-src ${style}; connect-src ${connect}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
   fs.writeFileSync(path.join(out, '_headers'), ['/*', ...shared, '',
     '/product/', csp("'self' 'unsafe-inline'", "'self'"), '',
     '/product/cloud/*', csp("'self'", ["'self'", origin].filter(Boolean).join(' ')), ''].join('\n'));

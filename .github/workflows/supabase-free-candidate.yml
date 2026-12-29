@@ -1,7 +1,7 @@
 name: RPM Supabase Free candidate QA (NO DEPLOY)
 on:
   push:
-    branches: ['work/supabase-free-cloud-20261228']
+    branches: ['work/supabase-free-cloud-20261228', 'work/product-next-20261229']
   pull_request:
     paths:
       - 'infra/**'
@@ -34,9 +34,11 @@ jobs:
           node tools/cloud-client-tests.mjs
           createdb rpm_contract
           psql -v ON_ERROR_STOP=1 -q -d rpm_contract -f infra/supabase/tests_000_auth_shim.sql
-          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -c 'SET ROLE supabase_owner' -f infra/postgres/001_rpm_schema.sql -f infra/supabase/003_supabase_free_rpc.sql -f infra/supabase/004_server_authority.sql -f infra/supabase/005_lesson_catalog.sql -f infra/supabase/010_demo_seed.sql
+          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -c 'SET ROLE supabase_owner' -f infra/postgres/001_rpm_schema.sql -f infra/supabase/003_supabase_free_rpc.sql -f infra/supabase/004_server_authority.sql -f infra/supabase/005_lesson_catalog.sql -f infra/supabase/006_time_mfa_lessons.sql -f infra/supabase/007_draft_lessons.sql -f infra/supabase/010_demo_seed.sql
           createdb -T rpm_contract rpm_e2e
+          createdb -T rpm_contract rpm_time
           psql -v ON_ERROR_STOP=1 -qAt -d rpm_contract -f infra/supabase/tests_020_contract.sql | grep RPM_SUPABASE_CONTRACT_PASS
+          psql -v ON_ERROR_STOP=1 -qAt -d rpm_time -f infra/supabase/tests_030_time_mfa_lessons.sql | grep RPM_TIME_MFA_LESSONS_PASS
       - name: Full path in Chromium
         run: PGDATABASE=rpm_e2e node tools/cloud-e2e.mjs
       - name: Encrypted backup and restore in Docker
@@ -44,6 +46,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/b"; echo rpm-test-only > "$RUNNER_TEMP/b/pass"
           printf '%s\n' "RPM_DB_URL='postgresql://postgres:rpm-test-only@172.17.0.1:5432/rpm_e2e'" "RPM_BACKUP_DIR='$RUNNER_TEMP/b/out'" "RPM_PASSPHRASE_FILE='$RUNNER_TEMP/b/pass'" > "$RUNNER_TEMP/b/env"
           sh infra/backup/rpm-backup.sh "$RUNNER_TEMP/b/env"
-          sh infra/backup/rpm-restore-check.sh "$RUNNER_TEMP/b/env" | grep 'events=20 reviews=1'
+          sh infra/backup/rpm-restore-check.sh "$RUNNER_TEMP/b/env" | grep 'events=23 reviews=1'
       - name: Build without configuration
         run: node tools/build-cloudflare-pages.mjs

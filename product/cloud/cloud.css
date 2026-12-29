@@ -14,3 +14,4 @@ button.primary{background:#17324d;color:#fff;border-color:#17324d}.picked{min-he
 button.link{border:0;background:none;color:#17324d;text-decoration:underline;font-size:.85rem;padding:8px 0}
 button:disabled{opacity:.55}button:focus-visible,input:focus-visible{outline:3px solid #7c9bab;outline-offset:2px}
 .card h1{margin-bottom:12px}
+.lesson{text-align:left}.qr{display:block;width:200px;height:200px;margin:12px auto;background:#fff}#secret{word-break:break-all;font-family:ui-monospace,monospace}ol{padding-left:20px}
