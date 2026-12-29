@@ -1,0 +1,49 @@
+name: RPM Supabase Free candidate QA (NO DEPLOY)
+on:
+  push:
+    branches: ['work/supabase-free-cloud-20261228']
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'product/**'
+      - 'canonical/**'
+      - 'tools/cloud-*.mjs'
+      - 'tools/lesson-catalog-sql.mjs'
+      - 'tools/build-cloudflare-pages.mjs'
+      - '.github/workflows/supabase-free-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: rpm-test-only }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env: { PGHOST: 127.0.0.1, PGUSER: postgres, PGPASSWORD: rpm-test-only }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Migrations, role isolation and forged progress
+        run: |
+          node tools/lesson-catalog-sql.mjs --check
+          node tools/cloud-client-tests.mjs
+          createdb rpm_contract
+          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -f infra/supabase/tests_000_auth_shim.sql
+          psql -v ON_ERROR_STOP=1 -q -d rpm_contract -c 'SET ROLE supabase_owner' -f infra/postgres/001_rpm_schema.sql -f infra/supabase/003_supabase_free_rpc.sql -f infra/supabase/004_server_authority.sql -f infra/supabase/005_lesson_catalog.sql -f infra/supabase/010_demo_seed.sql
+          createdb -T rpm_contract rpm_e2e
+          psql -v ON_ERROR_STOP=1 -qAt -d rpm_contract -f infra/supabase/tests_020_contract.sql | grep RPM_SUPABASE_CONTRACT_PASS
+      - name: Full path in Chromium
+        run: PGDATABASE=rpm_e2e node tools/cloud-e2e.mjs
+      - name: Encrypted backup and restore in Docker
+        run: |
+          mkdir -p "$RUNNER_TEMP/b"; echo rpm-test-only > "$RUNNER_TEMP/b/pass"
+          printf '%s\n' "RPM_DB_URL='postgresql://postgres:rpm-test-only@172.17.0.1:5432/rpm_e2e'" "RPM_BACKUP_DIR='$RUNNER_TEMP/b/out'" "RPM_PASSPHRASE_FILE='$RUNNER_TEMP/b/pass'" > "$RUNNER_TEMP/b/env"
+          sh infra/backup/rpm-backup.sh "$RUNNER_TEMP/b/env"
+          sh infra/backup/rpm-restore-check.sh "$RUNNER_TEMP/b/env" | grep 'events=20 reviews=1'
+      - name: Build without configuration
+        run: node tools/build-cloudflare-pages.mjs
